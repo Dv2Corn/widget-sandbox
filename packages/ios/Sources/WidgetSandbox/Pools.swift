@@ -101,6 +101,7 @@ public final class ValidatorPool {
     public var resources: SandboxResources = .shared
     public private(set) var created = 0, taken = 0, hits = 0, recycled = 0
     private var idle: [WidgetValidator] = []
+    private var resetting = 0
     private let lock = NSLock()
 
     public var count: Int { lock.lock(); defer { lock.unlock() }; return idle.count }
@@ -141,11 +142,16 @@ public final class ValidatorPool {
     /// is gone): cheaper than a new context, so the pool holds up to twice its
     /// target of recycled validators.
     public func recycle(_ validator: WidgetValidator) {
-        guard validator.isAlive, count < max(targetSize * 2, 1) else { return }
+        guard validator.isAlive else { return }
+        lock.lock()
+        guard idle.count + resetting < max(targetSize * 2, 1) else { lock.unlock(); return }
+        resetting += 1
+        lock.unlock()
         validator.perform { [self] in
             validator.onDiag = { _, _ in }
             validator.reset(theme: "light")
             lock.lock()
+            resetting -= 1
             idle.append(validator)
             recycled += 1
             lock.unlock()
